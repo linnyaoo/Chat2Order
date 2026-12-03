@@ -3,7 +3,6 @@
 #   call_ilmu(prompt)      -> sends text to the model, returns the reply text
 #   extract_orders(text)   -> turns pasted WhatsApp messages into a list of orders
 #
-# call_ilmu(prompt) makes a real call to the ILMU API (OpenAI-compatible).
 # Set ILMU_API_KEY (and optionally ILMU_MODEL) in .env or Streamlit secrets.
 #
 # Every order must be a dictionary with exactly these keys:
@@ -11,11 +10,15 @@
 #   pickup_date (text like "2026-12-06"), unit_price (number), paid (True/False), done (False)
 
 
+import json
 import os
 import re
+from datetime import date, datetime, timedelta, timezone
 
 import requests
 from dotenv import load_dotenv
+
+from menu import MENU, menu_as_text
 
 load_dotenv()
 
@@ -75,14 +78,234 @@ def call_ilmu(prompt):
     return re.sub(r"<think>.*?</think>", "", reply, flags=re.DOTALL).strip()
 
 
-def extract_orders(text):
-    fake_order = {
-        "customer_name": "Test Customer",
-        "item": "Kuih lapis",
-        "quantity": 2,
-        "pickup_date": "2026-12-06",
-        "unit_price": 0,
-        "paid": False,
-        "done": False,
+def extract_orders(text, today=None):
+    """Turn pasted WhatsApp messages into a list of cleaned order dicts.
+    Pass `today` (a date or "YYYY-MM-DD" string) to fix the current date for
+    testing; defaults to today in Malaysia time (UTC+8)."""
+    malaysia_now = datetime.now(timezone(timedelta(hours=8)))
+    if today is None:
+        today = malaysia_now.date()
+    elif isinstance(today, str):
+        today = datetime.strptime(today, "%Y-%m-%d").date()
+    elif isinstance(today, datetime):
+        today = today.date()
+
+    weekday_names = {
+        0: "Monday (Isnin)",
+        1: "Tuesday (Selasa)",
+        2: "Wednesday (Rabu)",
+        3: "Thursday (Khamis)",
+        4: "Friday (Jumaat)",
+        5: "Saturday (Sabtu)",
+        6: "Sunday (Ahad)",
     }
-    return [fake_order]
+    today_line = f"Today is {today.isoformat()} ({weekday_names[today.weekday()]}), Malaysia time (UTC+8)."
+
+    # Redact numbers only from the customer messages, never from the prompt
+    # template (the date examples below must survive intact).
+    safe_messages = redact_numbers(text)
+
+    prompt = f"""You read WhatsApp food-order messages written in Malay, English or Manglish.
+
+{today_line}
+
+This is the seller's menu with prices in RM:
+{menu_as_text(MENU)}
+
+Extract every order from the messages below. Reply with ONLY JSON, no other text:
+{{"orders": [...]}}
+Each order must have exactly these fields: customer_name, item, quantity, pickup_when, paid.
+
+Rules:
+- One entry per item ordered.
+- Copy the item name EXACTLY as it appears in the menu above, including anything in
+  brackets (e.g. write "Kuih Lapis (1 kotak)", not just "Kuih Lapis").
+- pickup_when: copy the EXACT words the customer used for the pickup day, e.g.
+  "Sabtu", "esok", "lusa", "tomorrow", "Saturday", "hari ni", "minggu depan Isnin",
+  "12 Dec". If the customer did not say any day, use null. Do NOT convert it to a
+  date yourself.
+- paid is true only if the message clearly says payment was made (e.g. "dah transfer",
+  "dah bayar", "already paid"); otherwise false.
+- Ignore messages that are not orders.
+- If a customer changes or updates an order, keep only the final version.
+
+Messages:
+{safe_messages}"""
+
+    reply = call_ilmu(prompt)
+    orders = _parse_orders_json(reply)
+    return [_clean_order(order, today) for order in orders]
+
+
+def _parse_orders_json(reply):
+    """Strip code fences, find the {"orders": ...} JSON, and return [] if broken."""
+    cleaned = re.sub(r"```(?:json)?|```", "", reply).strip()
+    match = re.search(r'\{.*"orders".*\}', cleaned, re.DOTALL)
+    if not match:
+        return []
+    try:
+        data = json.loads(match.group(0))
+    except json.JSONDecodeError:
+        return []
+    orders = data.get("orders")
+    return orders if isinstance(orders, list) else []
+
+
+def _normalise_item_name(name):
+    """Lowercase and ignore spaces and dashes, so "seri muka" == "serimuka"
+    and "onde onde" == "onde-onde"."""
+    return re.sub(r"[\s\-]+", "", name.lower())
+
+
+def _match_menu_item(item):
+    """Find the menu entry for an item name. Exact match first, then case-
+    insensitive, then ignoring brackets ("Kuih Lapis" matches
+    "Kuih Lapis (1 kotak)"). Returns (menu_name, price) or (None, 0)."""
+    if item in MENU:
+        return item, float(MENU[item])
+    target = _normalise_item_name(item)
+    if not target:
+        return None, 0
+    for name, price in MENU.items():
+        if _normalise_item_name(name) == target:
+            return name, float(price)
+    for name, price in MENU.items():
+        bare = re.sub(r"\s*\(.*?\)\s*", "", name)  # drop the "(...)" part
+        if _normalise_item_name(bare) == target:
+            return name, float(price)
+    return None, 0
+
+
+def resolve_pickup_date(words, today):
+    """Convert the customer's own words for the pickup day into a real date.
+    Returns (date, needs_check). Unknown words or None -> today + needs_check."""
+    if isinstance(today, str):
+        today = datetime.strptime(today, "%Y-%m-%d").date()
+    if not words or not str(words).strip():
+        return today, True
+    text = str(words).strip().lower()
+    text = re.sub(r"[\s\-]+", " ", text).strip()
+
+    if text in ("hari ni", "harini", "today", "petang ni", "petang ini"):
+        return today, False
+    if text in ("esok", "besok", "tomorrow", "tmr", "tmrw"):
+        return today + timedelta(days=1), False
+    if text == "lusa":
+        return today + timedelta(days=2), False
+
+    # "minggu depan" / "next week" + optional weekday -> that weekday next week
+    next_week = bool(re.search(r"minggu depan|next week", text))
+
+    weekdays = {
+        "isnin": 0, "monday": 0, "mon": 0,
+        "selasa": 1, "tuesday": 1, "tue": 1, "tues": 1,
+        "rabu": 2, "wednesday": 2, "wed": 2,
+        "khamis": 3, "thursday": 3, "thu": 3, "thur": 3, "thurs": 3,
+        "jumaat": 4, "friday": 4, "fri": 4,
+        "sabtu": 5, "saturday": 5, "sat": 5,
+        "ahad": 6, "sunday": 6, "sun": 6,
+    }
+    for name, weekday in weekdays.items():
+        # \b so "sat" doesn't match inside other words
+        if re.search(rf"\b{name}\b", text):
+            if next_week:
+                # the named weekday in the following week
+                days_ahead = (weekday - today.weekday()) % 7 + 7
+            else:
+                # the next time that weekday comes, today if it is today
+                days_ahead = (weekday - today.weekday()) % 7
+            return today + timedelta(days=days_ahead), False
+
+    # Explicit dates: "2026-12-12", "12/12", "12 Dec", "Dec 12", "12 December"
+    match = re.fullmatch(r"(\d{4})[ /](\d{1,2})[ /](\d{1,2})", text)
+    if match:
+        return _date_from_parts(int(match.group(3)), int(match.group(2)),
+                                int(match.group(1)), today)
+    match = re.fullmatch(r"(\d{1,2})[ /](\d{1,2})(?:[ /](\d{2,4}))?", text)
+    if match:  # Malaysia: day/month order
+        return _date_from_parts(int(match.group(1)), int(match.group(2)),
+                                int(match.group(3)) if match.group(3) else None, today)
+    month_map = {
+        "jan": 1, "januari": 1, "january": 1,
+        "feb": 2, "februari": 2, "february": 2,
+        "mac": 3, "mar": 3, "march": 3,
+        "apr": 4, "april": 4,
+        "mei": 5, "may": 5,
+        "jun": 6, "june": 6,
+        "jul": 7, "julai": 7, "july": 7,
+        "ogos": 8, "ogogos": 8, "aug": 8, "august": 8,
+        "sep": 9, "september": 9,
+        "okt": 10, "oktober": 10, "oct": 10, "october": 10,
+        "nov": 11, "november": 11,
+        "dis": 12, "disember": 12, "dec": 12, "december": 12,
+    }
+    match = re.fullmatch(r"(\d{1,2})\s*(?:of\s+)?(" + "|".join(month_map) + r")(\s+(\d{2,4}))?", text)
+    if match:
+        return _date_from_parts(int(match.group(1)), month_map[match.group(2)],
+                                int(match.group(4)) if match.group(4) else None, today)
+    match = re.fullmatch(r"(" + "|".join(month_map) + r")\s*(\d{1,2})(\s+(\d{2,4}))?", text)
+    if match:
+        return _date_from_parts(int(match.group(2)), month_map[match.group(1)],
+                                int(match.group(4)) if match.group(4) else None, today)
+
+    return today, True
+
+
+def _date_from_parts(day, month, year, today):
+    """Build a date from day/month/year parts (day/month order for Malaysia).
+    Bad dates fall back to today with needs_check=True."""
+    if year is None:
+        year = today.year
+    if year < 100:
+        year += 2000
+    try:
+        return date(year, month, day), False
+    except ValueError:
+        return today, True
+
+
+def _clean_order(order, today):
+    """Force every order into the required shape with safe defaults, and flag
+    needs_check when the date was missing or the item is not on the menu."""
+    if isinstance(today, str):
+        today = datetime.strptime(today, "%Y-%m-%d").date()
+    if not isinstance(order, dict):
+        order = {}
+    needs_check = False
+
+    customer_name = str(order.get("customer_name") or "Unknown").strip()
+    item = str(order.get("item") or "").strip()
+    if not item:
+        item = "Unknown item"
+        needs_check = True
+
+    try:
+        quantity = int(float(order.get("quantity", 1)))
+    except (TypeError, ValueError):
+        needs_check = True
+        quantity = 1
+    quantity = max(1, quantity)
+
+    pickup_date, date_needs_check = resolve_pickup_date(order.get("pickup_when"), today)
+    if date_needs_check:
+        needs_check = True
+
+    paid = bool(order.get("paid"))
+
+    matched_item, unit_price = _match_menu_item(item)
+    if matched_item is not None:
+        item = matched_item
+    else:
+        unit_price = 0.0
+        needs_check = True
+
+    return {
+        "customer_name": customer_name,
+        "item": item,
+        "quantity": quantity,
+        "pickup_date": pickup_date.isoformat(),
+        "unit_price": unit_price,
+        "paid": paid,
+        "done": False,
+        "needs_check": needs_check,
+    }
