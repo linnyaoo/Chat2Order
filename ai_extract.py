@@ -21,6 +21,17 @@ load_dotenv()
 
 ILMU_API_URL = "https://api.ilmu.ai/v1/chat/completions"
 
+# Phone numbers / bank account numbers: an optional leading +, then a run of
+# 8 or more digits with spaces or dashes allowed between them.
+NUMBER_PATTERN = re.compile(r"\+?(?:[\d][\d\s\-]{6,}[\d])")
+
+
+def redact_numbers(text):
+    """Remove phone numbers and bank account numbers (any run of 8+ digits,
+    allowing spaces, dashes and a leading +) so they are not sent to the AI.
+    Each match is replaced with "[nombor dibuang]"."""
+    return NUMBER_PATTERN.sub("[nombor dibuang]", text)
+
 
 def _get_secret(key, default=None):
     # .env first (local dev), then st.secrets (Streamlit Cloud)
@@ -38,6 +49,7 @@ def _get_secret(key, default=None):
 
 
 def call_ilmu(prompt):
+    prompt = redact_numbers(prompt)
     api_key = _get_secret("ILMU_API_KEY")
     if not api_key:
         raise RuntimeError("ILMU_API_KEY is not set (add it to .env or st.secrets)")
