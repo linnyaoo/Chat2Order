@@ -79,3 +79,16 @@ def update_order(order_id, changes):
         .execute()
         .data
     )
+
+# 8. Delete Order
+def delete_order(order_id):
+    return (
+        get_client()
+        .table("orders")
+        .delete()
+        .eq("id", order_id)
+        .eq("paid", False)
+        .eq("done", False)
+        .execute()
+        .data
+    )
