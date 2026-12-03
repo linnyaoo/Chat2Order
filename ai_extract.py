@@ -3,18 +3,64 @@
 #   call_ilmu(prompt)      -> sends text to the model, returns the reply text
 #   extract_orders(text)   -> turns pasted WhatsApp messages into a list of orders
 #
-# RIGHT NOW both are FAKE so the rest of the app can be built.
-# TODO (Person 1): ask ILMUcode to write the real call_ilmu (check the ILMU API details first,
-# see README). Then make extract_orders use call_ilmu with a prompt that returns the order fields.
-# Person 2's summary.py also uses call_ilmu, so tell Person 2 when it works.
+# call_ilmu(prompt) makes a real call to the ILMU API (OpenAI-compatible).
+# Set ILMU_API_KEY (and optionally ILMU_MODEL) in .env or Streamlit secrets.
 #
 # Every order must be a dictionary with exactly these keys:
 #   customer_name (text), item (text), quantity (whole number),
 #   pickup_date (text like "2026-12-06"), unit_price (number), paid (True/False), done (False)
 
 
+import os
+import re
+
+import requests
+from dotenv import load_dotenv
+
+load_dotenv()
+
+ILMU_API_URL = "https://api.ilmu.ai/v1/chat/completions"
+
+
+def _get_secret(key, default=None):
+    # .env first (local dev), then st.secrets (Streamlit Cloud)
+    value = os.getenv(key)
+    if value:
+        return value
+    try:
+        import streamlit as st
+
+        if key in st.secrets:
+            return st.secrets[key]
+    except Exception:
+        pass
+    return default
+
+
 def call_ilmu(prompt):
-    return "(fake reply) Replace call_ilmu with a real ILMU model call."
+    api_key = _get_secret("ILMU_API_KEY")
+    if not api_key:
+        raise RuntimeError("ILMU_API_KEY is not set (add it to .env or st.secrets)")
+
+    model = _get_secret("ILMU_MODEL", "ilmu-glm-5.3-flash")
+
+    response = requests.post(
+        ILMU_API_URL,
+        headers={
+            "Authorization": f"Bearer {api_key}",
+            "Content-Type": "application/json",
+        },
+        json={
+            "model": model,
+            "messages": [{"role": "user", "content": prompt}],
+            "temperature": 0,
+        },
+        timeout=90,
+    )
+    response.raise_for_status()
+
+    reply = response.json()["choices"][0]["message"]["content"]
+    return re.sub(r"<think>.*?</think>", "", reply, flags=re.DOTALL).strip()
 
 
 def extract_orders(text):
