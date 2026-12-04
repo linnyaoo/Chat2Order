@@ -1,0 +1,38 @@
+{
+  "today": "2026-12-04",
+  "cases": [
+    {
+      "name": "simple Malay order, paid",
+      "message": "Aisyah: kak nak 2 kotak kuih lapis esok, dah transfer",
+      "expected": [
+        {"item": "Kuih Lapis (1 kotak)", "quantity": 2, "pickup_date": "2026-12-05", "paid": true}
+      ]
+    },
+    {
+      "name": "English order, not paid",
+      "message": "Wei Jie: Can I get 1 box of Serimuka for Saturday please? Pay cash on pickup.",
+      "expected": [
+        {"item": "Serimuka (1 kotak)", "quantity": 1, "pickup_date": "2026-12-05", "paid": false}
+      ]
+    },
+    {
+      "name": "changed order keeps final version",
+      "message": "Hafiz: kak nak 1 kotak serimuka esok\nHafiz: sorry kak, tukar kepada 2 kotak kuih talam esok ye",
+      "expected": [
+        {"item": "Kuih Talam (5 keping)", "quantity": 2, "pickup_date": "2026-12-05", "paid": false}
+      ]
+    },
+    {
+      "name": "weekday name Sabtu",
+      "message": "Nurul: boleh order onde-onde 10 biji untuk Sabtu? bayar masa pick up",
+      "expected": [
+        {"item": "Onde-Onde (10 biji)", "quantity": 1, "pickup_date": "2026-12-05", "paid": false}
+      ]
+    },
+    {
+      "name": "thank-you message ignored",
+      "message": "Siti: terima kasih kak, brownies sedap sangat!",
+      "expected": []
+    }
+  ]
+}
