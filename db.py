@@ -30,7 +30,7 @@ def login(email, password):
     client = get_client()
 
     response = client.auth.sign_in_with_password({
-        "email": email,
+        "email": email.strip(),
         "password": password
     })
 
