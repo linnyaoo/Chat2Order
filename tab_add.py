@@ -52,10 +52,37 @@ def _row_to_order(row):
 # The warning column sits FIRST in the editor as a narrow, non-editable flag.
 WARNING_COLUMN = "⚠️"
 
+# Path to the sample messages, relative to where the app is launched.
+SAMPLE_FILE = "sample_data/test_chats.txt"
+
+
+def load_sample():
+    """on_click callback: runs before the widgets are drawn, so it is safe to
+    set st.session_state["chat_input"] here."""
+    try:
+        with open(SAMPLE_FILE, encoding="utf-8") as f:
+            st.session_state["chat_input"] = f.read()
+    except FileNotFoundError:
+        st.session_state["sample_file_missing"] = True
+
+
+def save_completed():
+    """on_click callback for Save orders: clears the draft and text box before
+    the widgets are drawn, avoiding the Streamlit session-state crash."""
+    st.session_state["draft"] = []
+    st.session_state["chat_input"] = ""
+    st.session_state["editor_key"] = st.session_state.get("editor_key", 0) + 1
+
 
 def show_add_tab():
+    # Show any error set inside a callback during this run, then reset it.
+    if st.session_state.pop("sample_file_missing", False):
+        st.error(f"{SAMPLE_FILE} was not found.")
+
     chat_text = st.text_area("Paste WhatsApp messages here", height=200,
                              key="chat_input")
+
+    st.button("Load sample chats", on_click=load_sample)
 
     if st.button("Extract orders"):
         try:
@@ -91,25 +118,17 @@ def show_add_tab():
 
         if st.button("Save orders"):
             total = len(edited)
-            corrected = 0
+            corrected = sum(1 for row in edited.to_dict("records")
+                            if row.get(WARNING_COLUMN))
             saved = 0
-            errors = 0
-            for row in edited.to_dict("records"):
-                if row.get(WARNING_COLUMN):
-                    corrected += 1
-                try:
+            try:
+                for row in edited.to_dict("records"):
                     save_order(_row_to_order(row))
                     saved += 1
-                except Exception as exc:
-                    errors += 1
-                    st.error(f"Could not save the order for "
-                             f"\"{row.get('Customer', '?')}\" to the database. "
-                             f"Check SUPABASE_URL and SUPABASE_KEY. ({exc})")
-            if saved > 0 and errors == 0:
                 st.success(f"Saved {saved} orders. You corrected {corrected} "
                            f"of the AI's {total} rows.")
-                st.session_state["draft"] = []
-                st.session_state["chat_input"] = ""
-            elif errors > 0:
-                st.warning(f"{saved} of {total} orders saved. Fix the errors "
-                           f"above and click Save orders again.")
+                save_completed()
+            except Exception as exc:
+                st.error(f"Could not save orders: check SUPABASE_URL and "
+                         f"SUPABASE_KEY in .env ({exc}). "
+                         f"{saved} of {total} orders were saved.")
