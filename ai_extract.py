@@ -126,6 +126,9 @@ Rules:
   date yourself.
 - paid is true only if the message clearly says payment was made (e.g. "dah transfer",
   "dah bayar", "already paid"); otherwise false.
+- If the customer orders something that is NOT on the menu, still return it: write the
+  item exactly as the customer said it (e.g. "brownies"). Never drop an order just
+  because the item is not on the menu.
 - Ignore messages that are not orders.
 - If a customer changes or updates an order, keep only the final version.
 
