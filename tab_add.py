@@ -15,7 +15,8 @@ def _prepare_editor_df(draft):
     rows = []
     for order in draft:
         rows.append({
-            "⚠️": "Needs checking - fix before saving" if order["needs_check"] else "",
+            "⚠️": "Needs checking - missing or weekend date, or item not on the menu"
+            if order["needs_check"] else "",
             "Customer": order["customer_name"],
             "Item": order["item"],
             "Qty/day": order["quantity"],
@@ -55,36 +56,10 @@ def _row_to_order(row):
     }
 
 
-def _count_fixed(draft, edited):
-    """Count rows the user changed or deleted, comparing the editor table
-    with the AI's original draft (warning column ignored)."""
-    comparable_cols = ["Customer", "Item", "Qty/day", "Plan", "First delivery",
-                       "Last delivery", "Price (RM)", "Far area", "Paid", "Done"]
-    # Match draft orders to editor rows by position: the editor starts from
-    # _prepare_editor_df(draft) in the same order. Extra user-added rows
-    # (beyond the draft) and deleted rows are counted as fixed too.
-    base = _prepare_editor_df(draft)
-    base_rows = base[comparable_cols].to_dict("records")
-    edited_rows = edited[comparable_cols].to_dict("records")
-
-    fixed = 0
-    for i, original_row in enumerate(base_rows):
-        if i >= len(edited_rows):
-            fixed += 1  # row was deleted
-            continue
-        edited_row = edited_rows[i]
-        for col in comparable_cols:
-            a, b = original_row[col], edited_row[col]
-            if isinstance(a, float) or isinstance(b, float):
-                if abs(float(a) - float(b)) > 0.005:
-                    fixed += 1
-                    break
-            if a != b:
-                fixed += 1
-                break
-    if len(edited_rows) > len(base_rows):
-        fixed += len(edited_rows) - len(base_rows)  # rows the user added
-    return fixed
+def _is_empty_row(row):
+    """True for a row the user added but left blank (all fields empty/0)."""
+    return (not str(row.get("Customer") or "").strip()
+            and not str(row.get("Item") or "").strip())
 
 
 # The warning column sits FIRST in the editor as a narrow, non-editable flag.
@@ -140,7 +115,8 @@ def show_add_tab():
     draft = st.session_state.get("draft", [])
     if len(draft) > 0:
         st.write("Check and fix any mistakes, then save. Rows with a warning "
-                 "need your attention (missing date or item not on the menu).")
+                 "need your attention (missing or weekend date, or item not "
+                 "on the menu).")
         edited = st.data_editor(
             _prepare_editor_df(draft),
             key=f"editor_{st.session_state.get('editor_key', 0)}",
@@ -164,11 +140,12 @@ def show_add_tab():
         )
 
         if st.button("Save orders"):
-            total = len(edited)
-            fixed = _count_fixed(draft, edited)
+            rows = [row for row in edited.to_dict("records")
+                    if not _is_empty_row(row)]
+            total = len(rows)
             saved = 0
             try:
-                for row in edited.to_dict("records"):
+                for row in rows:
                     save_order(_row_to_order(row))
                     saved += 1
             except Exception as exc:
@@ -184,7 +161,34 @@ def show_add_tab():
                              f"{saved} of {total} orders were saved.")
             else:
                 st.session_state["save_message"] = (
-                    f"Saved {saved} orders. You fixed {fixed} of the AI's "
-                    f"{total} rows.")
+                    f"Saved {saved} orders. You fixed {_count_fixed(draft, rows)} "
+                    f"of the AI's {total} rows.")
                 st.session_state["clear_after_save"] = True
                 st.rerun()
+
+
+def _count_fixed(draft, rows):
+    """Count rows the user changed, deleted or added, comparing the saved
+    rows with the AI's original draft (warning column ignored)."""
+    comparable_cols = ["Customer", "Item", "Qty/day", "Plan", "First delivery",
+                       "Last delivery", "Price (RM)", "Far area", "Paid", "Done"]
+    base_rows = _prepare_editor_df(draft)[comparable_cols].to_dict("records")
+
+    fixed = 0
+    for i, original_row in enumerate(base_rows):
+        if i >= len(rows):
+            fixed += 1  # row was deleted
+            continue
+        edited_row = rows[i]
+        for col in comparable_cols:
+            a, b = original_row[col], edited_row[col]
+            if isinstance(a, float) or isinstance(b, float):
+                if abs(float(a) - float(b)) > 0.005:
+                    fixed += 1
+                    break
+            if a != b:
+                fixed += 1
+                break
+    if len(rows) > len(base_rows):
+        fixed += len(rows) - len(base_rows)  # rows the user added
+    return fixed
