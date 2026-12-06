@@ -77,6 +77,6 @@ Orders arrive as WhatsApp messages in different languages. They are copied into 
 ## Team
 | Member | Part |
 |---|---|
-| Linyao | AI: ILMU extraction, date and Chinese handling, accuracy tests |
+| Lee Lin Yao | AI: ILMU extraction, date and Chinese handling, accuracy tests |
 | Lim Swee En | Data: database, login and security, dashboard |
 | Chew Hui En | App and user: login page, order list, receipts, pricing rules, deployment, working with the seller |
