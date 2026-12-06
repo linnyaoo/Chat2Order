@@ -5,9 +5,12 @@
 #
 # Set ILMU_API_KEY (and optionally ILMU_MODEL) in .env or Streamlit secrets.
 #
-# Every order must be a dictionary with exactly these keys:
-#   customer_name (text), item (text), quantity (whole number),
-#   pickup_date (text like "2026-12-06"), unit_price (number), paid (True/False), done (False)
+# Every order is a dictionary with exactly these keys:
+#   customer_name (text), item (text), quantity (boxes per delivery day),
+#   plan ("single"/"week"/"month"), pickup_date ("2026-12-07"),
+#   end_date ("2026-12-11", last day of the plan), unit_price (number),
+#   far_area (True/False), paid (True/False), done (False),
+#   needs_check (True when the seller should look at the row)
 
 
 import json
@@ -30,11 +33,23 @@ ILMU_API_URL = "https://api.ilmu.ai/v1/chat/completions"
 NUMBER_PATTERN = re.compile(r"\+?(?:[\d][\d\s\-]{6,}[\d])")
 
 
+# Dates like "2026-12-07" or "07/12/2026" must NOT be redacted.
+DATE_PATTERN = re.compile(
+    r"\b(?:\d{4}[ -/]\d{1,2}[ -/]\d{1,2}|\d{1,2}[ -/]\d{1,2}[ -/]\d{2,4})\b")
+
+
 def redact_numbers(text):
     """Remove phone numbers and bank account numbers (any run of 8+ digits,
     allowing spaces, dashes and a leading +) so they are not sent to the AI.
-    Each match is replaced with "[nombor dibuang]"."""
-    return NUMBER_PATTERN.sub("[nombor dibuang]", text)
+    Date-like text ("2026-12-07", "07/12/2026") is left untouched. Each
+    other match is replaced with "[nombor dibuang]"."""
+
+    def redact(match):
+        if DATE_PATTERN.search(match.group(0)):
+            return match.group(0)
+        return "[nombor dibuang]"
+
+    return NUMBER_PATTERN.sub(redact, text)
 
 
 def _get_secret(key, default=None):
@@ -105,9 +120,9 @@ def extract_orders(text, today=None):
     # template (the date examples below must survive intact).
     safe_messages = redact_numbers(text)
 
-    prompt = f"""You read WhatsApp food-order messages written in Malay, English or Manglish,
-for Y&Y Food. Y&Y sells Mon-Fri box meal plans: "single" (one day), "week"
-(Mon-Fri) or "month".
+    prompt = f"""You read WhatsApp food-order messages written in Malay, English, Manglish,
+Chinese, or a mix of those, for Y&Y Food. Y&Y sells Mon-Fri box meal plans:
+"single" (one day), "week" (Mon-Fri) or "month".
 
 {today_line}
 
@@ -123,20 +138,22 @@ Rules:
 - One entry per item ordered.
 - Copy the item name EXACTLY as it appears in the menu above, including anything in
   brackets (e.g. write "Box meal (1 person)").
-- quantity means boxes per delivery day (not the total for the whole plan).
+- quantity means boxes per delivery day (not the total for the whole plan). Chinese
+  numbers count too: 两盒 = 2, 一份 = 1, 三盒 = 3.
 - plan: "single", "week" or "month". Judge from the customer's words:
-  "hari ni je", "satu hari", "just one day" -> single; "seminggu", "1 week",
-  "for a week" -> week; "sebulan", "1 month", "monthly" -> month.
+  "hari ni je", "satu hari", "just one day", "今天而已", "一天" -> single;
+  "seminggu", "1 week", "for a week", "一个星期", "一周" -> week;
+  "sebulan", "1 month", "monthly", "一个月", "包月" -> month.
   Default to "single" if they don't say.
 - pickup_when: copy the EXACT words the customer used for the FIRST delivery day, e.g.
   "Sabtu", "esok", "lusa", "tomorrow", "Saturday", "hari ni", "minggu depan Isnin",
-  "12 Dec". If the customer did not say any day, use null. Do NOT convert it to a
-  date yourself.
+  "12 Dec", "明天", "后天", "下周一", "星期三". If the customer did not say any day,
+  use null. Do NOT convert it to a date yourself.
 - far_area: true ONLY if the customer says they are far away, e.g. "jauh", "5km",
   "5 km or more", "luar kawasan", "outside the area", "I'm in Shah Alam" (a town far
-  away). Otherwise false.
+  away), "很远", "5公里以上". Otherwise false.
 - paid is true only if the message clearly says payment was made (e.g. "dah transfer",
-  "dah bayar", "already paid"); otherwise false.
+  "dah bayar", "already paid", "已转账", "已付款", "转了"); otherwise false.
 - If the customer orders something that is NOT on the menu, still return it: write the
   item exactly as the customer said it (e.g. "brownies"). Never drop an order just
   because the item is not on the menu.
@@ -223,40 +240,57 @@ def resolve_pickup_date(words, today):
     # "minggu depan" / "next week" / "下周" + optional weekday
     # Checked BEFORE the weekday list so "next week sat" is next week's Sat.
     next_week = bool(re.search(r"minggu depan|next week|下周|下个星期", text))
-    if next_week and not re.search(
-            r"\b(isnin|monday|mon|selasa|tuesday|tue|tues|rabu|wednesday|wed|"
-            r"khamis|thursday|thu|thur|thurs|jumaat|friday|fri|sabtu|saturday|"
-            r"sat|ahad|sunday|sun|周[一二三四五六日天]|星期[一二三四五六日天]|"
-            r"礼拜[一二三四五六日天])\b", text):
-        # "next week" with no day named: start of next week = next Monday
-        days_ahead = (0 - today.weekday()) % 7 + 7
+    chinese_weekday = re.search(r"周([一二三四五六日天])|星期([一二三四五六日天])|礼拜([一二三四五六日天])", text)
+    english_weekday = re.search(
+        r"\b(isnin|monday|selasa|tuesday|rabu|wednesday|khamis|thursday|"
+        r"jumaat|friday|sabtu|saturday|ahad|sunday|mon|tue|tues|wed|thu|"
+        r"thur|thurs|fri|sat|sun)\b", text)
+    if next_week:
+        # Next week's Monday = today + (7 - today.weekday()) days; weekday N
+        # of next week = that Monday + N days.
+        next_monday = today + timedelta(days=7 - today.weekday())
+        if chinese_weekday:
+            n = "一二三四五六日天".index(
+                next(g for g in chinese_weekday.groups() if g))
+            return next_monday + timedelta(days=n), False
+        if english_weekday:
+            n = english_weekday.group(1)
+            weekday_number = {
+                "isnin": 0, "monday": 0, "mon": 0,
+                "selasa": 1, "tuesday": 1, "tue": 1, "tues": 1,
+                "rabu": 2, "wednesday": 2, "wed": 2,
+                "khamis": 3, "thursday": 3, "thu": 3, "thur": 3, "thurs": 3,
+                "jumaat": 4, "friday": 4, "fri": 4,
+                "sabtu": 5, "saturday": 5, "sat": 5,
+                "ahad": 6, "sunday": 6, "sun": 6,
+            }[n]
+            return next_monday + timedelta(days=weekday_number), False
+        # "next week" with no day named: next week's Monday
+        return next_monday, False
+
+    if chinese_weekday:
+        n = "一二三四五六日天".index(next(g for g in chinese_weekday.groups() if g))
+        days_ahead = (n - today.weekday()) % 7
         return today + timedelta(days=days_ahead), False
 
     weekdays = [
-        # Longer names first so "monday" wins over "mon", "下周二" over "周二".
+        # Longer names first so "monday" wins over "mon".
         ("isnin", 0), ("monday", 0), ("selasa", 1), ("tuesday", 1),
         ("rabu", 2), ("wednesday", 2), ("khamis", 3), ("thursday", 3),
         ("jumaat", 4), ("friday", 4), ("sabtu", 5), ("saturday", 5),
         ("ahad", 6), ("sunday", 6),
-        ("周一", 0), ("星期一", 0), ("礼拜一", 0),
-        ("周二", 1), ("星期二", 1), ("礼拜二", 1),
-        ("周三", 2), ("星期三", 2), ("礼拜三", 2),
-        ("周四", 3), ("星期四", 3), ("礼拜四", 3),
-        ("周五", 4), ("星期五", 4), ("礼拜五", 4),
-        ("周六", 5), ("星期六", 5), ("礼拜六", 5),
-        ("周日", 6), ("星期日", 6), ("星期天", 6), ("礼拜日", 6), ("礼拜天", 6),
-        ("mon", 0), ("tue", 1), ("tues", 1), ("wed", 2),
-        ("thu", 3), ("thur", 3), ("thurs", 3), ("fri", 4),
-        ("sat", 5), ("sun", 6),
     ]
     for name, weekday in weekdays:
-        if name in text:
-            if next_week:
-                # the named weekday in the following week
-                days_ahead = (weekday - today.weekday()) % 7 + 7
-            else:
-                # the next time that weekday comes, today if it is today
-                days_ahead = (weekday - today.weekday()) % 7
+        if re.search(rf"\b{name}\b", text):
+            # the next time that weekday comes, today if it is today
+            days_ahead = (weekday - today.weekday()) % 7
+            return today + timedelta(days=days_ahead), False
+    # Short English forms only as whole words ("satu" must not match "sat").
+    for name, weekday in [("mon", 0), ("tues", 1), ("tue", 1), ("wed", 2),
+                          ("thur", 3), ("thurs", 3), ("thu", 3), ("fri", 4),
+                          ("sat", 5), ("sun", 6)]:
+        if re.search(rf"\b{name}\b", text):
+            days_ahead = (weekday - today.weekday()) % 7
             return today + timedelta(days=days_ahead), False
 
     # Explicit dates: "2026-12-12", "12/12", "12 Dec", "Dec 12", "12 December"
@@ -334,6 +368,9 @@ def _clean_order(order, today):
         needs_check = True
     # Delivery must be Mon-Fri for Y&Y box meal plans.
     if pickup_date.weekday() >= 5:
+        needs_check = True
+    # Sanity: reject dates in the past or more than 60 days ahead.
+    if pickup_date < today or pickup_date > today + timedelta(days=60):
         needs_check = True
 
     plan = str(order.get("plan") or "single").strip().lower()

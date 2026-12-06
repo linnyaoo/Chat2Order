@@ -15,7 +15,8 @@ def _prepare_editor_df(draft):
     rows = []
     for order in draft:
         rows.append({
-            "⚠️": "Needs checking - fix before saving" if order["needs_check"] else "",
+            "⚠️": "Needs checking - missing or weekend date, or item not on the menu"
+            if order["needs_check"] else "",
             "Customer": order["customer_name"],
             "Item": order["item"],
             "Qty/day": order["quantity"],
@@ -55,6 +56,12 @@ def _row_to_order(row):
     }
 
 
+def _is_empty_row(row):
+    """True for a row the user added but left blank (all fields empty/0)."""
+    return (not str(row.get("Customer") or "").strip()
+            and not str(row.get("Item") or "").strip())
+
+
 # The warning column sits FIRST in the editor as a narrow, non-editable flag.
 WARNING_COLUMN = "⚠️"
 
@@ -72,18 +79,20 @@ def load_sample():
         st.session_state["sample_file_missing"] = True
 
 
-def save_completed():
-    """on_click callback for Save orders: clears the draft and text box before
-    the widgets are drawn, avoiding the Streamlit session-state crash."""
-    st.session_state["draft"] = []
-    st.session_state["chat_input"] = ""
-    st.session_state["editor_key"] = st.session_state.get("editor_key", 0) + 1
-
-
 def show_add_tab():
-    # Show any error set inside a callback during this run, then reset it.
+    # These flags are set during the previous run (after the widgets existed),
+    # so they are handled here at the top, BEFORE any widget is drawn.
     if st.session_state.pop("sample_file_missing", False):
         st.error(f"{SAMPLE_FILE} was not found.")
+
+    if st.session_state.pop("clear_after_save", False):
+        st.session_state["draft"] = []
+        st.session_state["chat_input"] = ""
+        st.session_state["editor_key"] = st.session_state.get("editor_key", 0) + 1
+
+    save_message = st.session_state.pop("save_message", None)
+    if save_message:
+        st.success(save_message)
 
     chat_text = st.text_area("Paste WhatsApp messages here", height=200,
                              key="chat_input")
@@ -106,7 +115,8 @@ def show_add_tab():
     draft = st.session_state.get("draft", [])
     if len(draft) > 0:
         st.write("Check and fix any mistakes, then save. Rows with a warning "
-                 "need your attention (missing date or item not on the menu).")
+                 "need your attention (missing or weekend date, or item not "
+                 "on the menu).")
         edited = st.data_editor(
             _prepare_editor_df(draft),
             key=f"editor_{st.session_state.get('editor_key', 0)}",
@@ -130,18 +140,55 @@ def show_add_tab():
         )
 
         if st.button("Save orders"):
-            total = len(edited)
-            corrected = sum(1 for row in edited.to_dict("records")
-                            if row.get(WARNING_COLUMN))
+            rows = [row for row in edited.to_dict("records")
+                    if not _is_empty_row(row)]
+            total = len(rows)
             saved = 0
             try:
-                for row in edited.to_dict("records"):
+                for row in rows:
                     save_order(_row_to_order(row))
                     saved += 1
-                st.success(f"Saved {saved} orders. You corrected {corrected} "
-                           f"of the AI's {total} rows.")
-                save_completed()
             except Exception as exc:
-                st.error(f"Could not save orders: check SUPABASE_URL and "
-                         f"SUPABASE_KEY in .env ({exc}). "
-                         f"{saved} of {total} orders were saved.")
+                text = str(exc)
+                if "connect" in text.lower() or "network" in text.lower() or \
+                        "url" in text.lower() or "supabase" in text.lower():
+                    st.error(f"Could not save orders: check SUPABASE_URL and "
+                             f"SUPABASE_KEY in .env ({exc}). "
+                             f"{saved} of {total} orders were saved.")
+                else:
+                    st.error(f"Could not save orders: the database rejected "
+                             f"the data ({exc}). "
+                             f"{saved} of {total} orders were saved.")
+            else:
+                st.session_state["save_message"] = (
+                    f"Saved {saved} orders. You fixed {_count_fixed(draft, rows)} "
+                    f"of the AI's {total} rows.")
+                st.session_state["clear_after_save"] = True
+                st.rerun()
+
+
+def _count_fixed(draft, rows):
+    """Count rows the user changed, deleted or added, comparing the saved
+    rows with the AI's original draft (warning column ignored)."""
+    comparable_cols = ["Customer", "Item", "Qty/day", "Plan", "First delivery",
+                       "Last delivery", "Price (RM)", "Far area", "Paid", "Done"]
+    base_rows = _prepare_editor_df(draft)[comparable_cols].to_dict("records")
+
+    fixed = 0
+    for i, original_row in enumerate(base_rows):
+        if i >= len(rows):
+            fixed += 1  # row was deleted
+            continue
+        edited_row = rows[i]
+        for col in comparable_cols:
+            a, b = original_row[col], edited_row[col]
+            if isinstance(a, float) or isinstance(b, float):
+                if abs(float(a) - float(b)) > 0.005:
+                    fixed += 1
+                    break
+            if a != b:
+                fixed += 1
+                break
+    if len(rows) > len(base_rows):
+        fixed += len(rows) - len(base_rows)  # rows the user added
+    return fixed
