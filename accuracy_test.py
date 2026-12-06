@@ -22,12 +22,14 @@ def load_cases(path=CASES_FILE):
 
 
 def normalise_order(order):
-    """Only compare the fields the cases define: item, quantity,
-    pickup_date, paid. 'item' is compared loosely (case/spaces/dashes)."""
+    """Only compare the fields the cases define: item, quantity, plan,
+    pickup_date, far_area, paid. 'item' is compared loosely."""
     return {
         "item": str(order.get("item", "")).lower().replace(" ", "").replace("-", ""),
         "quantity": int(order.get("quantity", 0)),
+        "plan": str(order.get("plan", "single")),
         "pickup_date": str(order.get("pickup_date", "")),
+        "far_area": bool(order.get("far_area")),
         "paid": bool(order.get("paid")),
     }
 

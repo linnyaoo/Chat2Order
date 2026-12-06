@@ -1,18 +1,17 @@
 # OWNER: Person 1
-# The seller's price list. Replace these 5 example kuih with the real items.
-# Format: item name -> price in RM (plain float, e.g. 15.00).
+# The seller's price list. Y&Y Food sells one item: Mon-Fri box meal plans.
+# The price comes from receipt.py (BOX_MEAL_PRICE) so there is only one
+# place to change it. Replace/extend MENU if Y&Y adds more items.
+
+from receipt import BOX_MEAL_PRICE
 
 MENU = {
-    "Kuih Lapis (1 kotak)": 15.00,
-    "Kuih Bakar (1 kotak)": 12.00,
-    "Onde-Onde (10 biji)": 8.00,
-    "Kuih Talam (5 keping)": 10.00,
-    "Serimuka (1 kotak)": 13.00,
+    "Box meal (1 person)": BOX_MEAL_PRICE,
 }
 
 
 def menu_as_text(menu=None):
-    """Turn the menu into text lines like "- Kuih Lapis (1 kotak): RM15.00",
+    """Turn the menu into text lines like "- Box meal (1 person): RM14.50",
     ready to paste into an AI prompt. Pass a dict to use a subset instead
     of the full MENU."""
     if menu is None:

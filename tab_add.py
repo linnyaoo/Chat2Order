@@ -18,9 +18,12 @@ def _prepare_editor_df(draft):
             "⚠️": "Needs checking - fix before saving" if order["needs_check"] else "",
             "Customer": order["customer_name"],
             "Item": order["item"],
-            "Qty": order["quantity"],
-            "Pickup date": _to_date(order["pickup_date"]),
+            "Qty/day": order["quantity"],
+            "Plan": order["plan"],
+            "First delivery": _to_date(order["pickup_date"]),
+            "Last delivery": _to_date(order["end_date"]),
             "Price (RM)": order["unit_price"],
+            "Far area": bool(order["far_area"]),
             "Paid": bool(order["paid"]),
             "Done": bool(order["done"]),
         })
@@ -41,9 +44,12 @@ def _row_to_order(row):
     return {
         "customer_name": row["Customer"],
         "item": row["Item"],
-        "quantity": int(row["Qty"]),
-        "pickup_date": row["Pickup date"].strftime("%Y-%m-%d"),
+        "quantity": int(row["Qty/day"]),
+        "plan": row["Plan"],
+        "pickup_date": row["First delivery"].strftime("%Y-%m-%d"),
+        "end_date": row["Last delivery"].strftime("%Y-%m-%d"),
         "unit_price": float(row["Price (RM)"]),
+        "far_area": bool(row["Far area"]),
         "paid": bool(row["Paid"]),
         "done": bool(row["Done"]),
     }
@@ -109,8 +115,15 @@ def show_add_tab():
             column_config={
                 WARNING_COLUMN: st.column_config.TextColumn(
                     "⚠️", width="small", help="AI flagged this row"),
-                "Pickup date": st.column_config.DateColumn(
-                    "Pickup date", format="YYYY-MM-DD"),
+                "Plan": st.column_config.SelectboxColumn(
+                    "Plan", options=["single", "week", "month"],
+                    help="Y&Y Mon-Fri meal plan"),
+                "First delivery": st.column_config.DateColumn(
+                    "First delivery", format="YYYY-MM-DD"),
+                "Last delivery": st.column_config.DateColumn(
+                    "Last delivery", format="YYYY-MM-DD"),
+                "Far area": st.column_config.CheckboxColumn(
+                    "Far area", help="Customer is 5 km or more away"),
                 "Paid": st.column_config.CheckboxColumn("Paid"),
                 "Done": st.column_config.CheckboxColumn("Done"),
             },

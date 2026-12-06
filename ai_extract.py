@@ -19,6 +19,7 @@ import requests
 from dotenv import load_dotenv
 
 from menu import MENU, menu_as_text
+from receipt import get_end_date
 
 load_dotenv()
 
@@ -52,7 +53,6 @@ def _get_secret(key, default=None):
 
 
 def call_ilmu(prompt):
-    prompt = redact_numbers(prompt)
     api_key = _get_secret("ILMU_API_KEY")
     if not api_key:
         raise RuntimeError("ILMU_API_KEY is not set (add it to .env or st.secrets)")
@@ -105,7 +105,9 @@ def extract_orders(text, today=None):
     # template (the date examples below must survive intact).
     safe_messages = redact_numbers(text)
 
-    prompt = f"""You read WhatsApp food-order messages written in Malay, English or Manglish.
+    prompt = f"""You read WhatsApp food-order messages written in Malay, English or Manglish,
+for Y&Y Food. Y&Y sells Mon-Fri box meal plans: "single" (one day), "week"
+(Mon-Fri) or "month".
 
 {today_line}
 
@@ -114,16 +116,25 @@ This is the seller's menu with prices in RM:
 
 Extract every order from the messages below. Reply with ONLY JSON, no other text:
 {{"orders": [...]}}
-Each order must have exactly these fields: customer_name, item, quantity, pickup_when, paid.
+Each order must have exactly these fields: customer_name, item, quantity, plan,
+pickup_when, far_area, paid.
 
 Rules:
 - One entry per item ordered.
 - Copy the item name EXACTLY as it appears in the menu above, including anything in
-  brackets (e.g. write "Kuih Lapis (1 kotak)", not just "Kuih Lapis").
-- pickup_when: copy the EXACT words the customer used for the pickup day, e.g.
+  brackets (e.g. write "Box meal (1 person)").
+- quantity means boxes per delivery day (not the total for the whole plan).
+- plan: "single", "week" or "month". Judge from the customer's words:
+  "hari ni je", "satu hari", "just one day" -> single; "seminggu", "1 week",
+  "for a week" -> week; "sebulan", "1 month", "monthly" -> month.
+  Default to "single" if they don't say.
+- pickup_when: copy the EXACT words the customer used for the FIRST delivery day, e.g.
   "Sabtu", "esok", "lusa", "tomorrow", "Saturday", "hari ni", "minggu depan Isnin",
   "12 Dec". If the customer did not say any day, use null. Do NOT convert it to a
   date yourself.
+- far_area: true ONLY if the customer says they are far away, e.g. "jauh", "5km",
+  "5 km or more", "luar kawasan", "outside the area", "I'm in Shah Alam" (a town far
+  away). Otherwise false.
 - paid is true only if the message clearly says payment was made (e.g. "dah transfer",
   "dah bayar", "already paid"); otherwise false.
 - If the customer orders something that is NOT on the menu, still return it: write the
@@ -181,36 +192,65 @@ def _match_menu_item(item):
 
 def resolve_pickup_date(words, today):
     """Convert the customer's own words for the pickup day into a real date.
-    Returns (date, needs_check). Unknown words or None -> today + needs_check."""
+    Day words may sit inside longer phrases ("明天开始", "esok pagi",
+    "从下周一开始"), so filler words are ignored and matching is done on
+    keywords found anywhere in the text. Returns (date, needs_check).
+    Unknown words or None -> today + needs_check."""
     if isinstance(today, str):
         today = datetime.strptime(today, "%Y-%m-%d").date()
     if not words or not str(words).strip():
         return today, True
     text = str(words).strip().lower()
+    # Normalise spacing/dashes and drop filler words around the day words.
     text = re.sub(r"[\s\-]+", " ", text).strip()
+    text = re.sub(
+        r"\b(mula|mula dari|start|starting|begin|from|pada|pagi|morning|"
+        r"petang|evening|afternoon|malam|night|je|saja|untuk|for|tolong|"
+        r"please|ye)\b|开始|起|从",
+        " ", text).strip()
 
-    if text in ("hari ni", "harini", "today", "petang ni", "petang ini"):
+    if re.search(r"hari ni|harini|today|petang ni|petang ini|今天|今日", text):
         return today, False
-    if text in ("esok", "besok", "tomorrow", "tmr", "tmrw"):
-        return today + timedelta(days=1), False
-    if text == "lusa":
+    if text == "ni":  # "petang ni" after filler-word stripping
+        return today, False
+
+    # Relative days. Longer phrases must be checked before shorter ones.
+    if re.search(r"lusa|day after tomorrow|后天|后日", text):
         return today + timedelta(days=2), False
+    if re.search(r"esok|besok|tomorrow|tmr|tmrw|明日|明天", text):
+        return today + timedelta(days=1), False
 
-    # "minggu depan" / "next week" + optional weekday -> that weekday next week
-    next_week = bool(re.search(r"minggu depan|next week", text))
+    # "minggu depan" / "next week" / "下周" + optional weekday
+    # Checked BEFORE the weekday list so "next week sat" is next week's Sat.
+    next_week = bool(re.search(r"minggu depan|next week|下周|下个星期", text))
+    if next_week and not re.search(
+            r"\b(isnin|monday|mon|selasa|tuesday|tue|tues|rabu|wednesday|wed|"
+            r"khamis|thursday|thu|thur|thurs|jumaat|friday|fri|sabtu|saturday|"
+            r"sat|ahad|sunday|sun|周[一二三四五六日天]|星期[一二三四五六日天]|"
+            r"礼拜[一二三四五六日天])\b", text):
+        # "next week" with no day named: start of next week = next Monday
+        days_ahead = (0 - today.weekday()) % 7 + 7
+        return today + timedelta(days=days_ahead), False
 
-    weekdays = {
-        "isnin": 0, "monday": 0, "mon": 0,
-        "selasa": 1, "tuesday": 1, "tue": 1, "tues": 1,
-        "rabu": 2, "wednesday": 2, "wed": 2,
-        "khamis": 3, "thursday": 3, "thu": 3, "thur": 3, "thurs": 3,
-        "jumaat": 4, "friday": 4, "fri": 4,
-        "sabtu": 5, "saturday": 5, "sat": 5,
-        "ahad": 6, "sunday": 6, "sun": 6,
-    }
-    for name, weekday in weekdays.items():
-        # \b so "sat" doesn't match inside other words
-        if re.search(rf"\b{name}\b", text):
+    weekdays = [
+        # Longer names first so "monday" wins over "mon", "下周二" over "周二".
+        ("isnin", 0), ("monday", 0), ("selasa", 1), ("tuesday", 1),
+        ("rabu", 2), ("wednesday", 2), ("khamis", 3), ("thursday", 3),
+        ("jumaat", 4), ("friday", 4), ("sabtu", 5), ("saturday", 5),
+        ("ahad", 6), ("sunday", 6),
+        ("周一", 0), ("星期一", 0), ("礼拜一", 0),
+        ("周二", 1), ("星期二", 1), ("礼拜二", 1),
+        ("周三", 2), ("星期三", 2), ("礼拜三", 2),
+        ("周四", 3), ("星期四", 3), ("礼拜四", 3),
+        ("周五", 4), ("星期五", 4), ("礼拜五", 4),
+        ("周六", 5), ("星期六", 5), ("礼拜六", 5),
+        ("周日", 6), ("星期日", 6), ("星期天", 6), ("礼拜日", 6), ("礼拜天", 6),
+        ("mon", 0), ("tue", 1), ("tues", 1), ("wed", 2),
+        ("thu", 3), ("thur", 3), ("thurs", 3), ("fri", 4),
+        ("sat", 5), ("sun", 6),
+    ]
+    for name, weekday in weekdays:
+        if name in text:
             if next_week:
                 # the named weekday in the following week
                 days_ahead = (weekday - today.weekday()) % 7 + 7
@@ -220,11 +260,11 @@ def resolve_pickup_date(words, today):
             return today + timedelta(days=days_ahead), False
 
     # Explicit dates: "2026-12-12", "12/12", "12 Dec", "Dec 12", "12 December"
-    match = re.fullmatch(r"(\d{4})[ /](\d{1,2})[ /](\d{1,2})", text)
+    match = re.search(r"(\d{4})[ /](\d{1,2})[ /](\d{1,2})", text)
     if match:
         return _date_from_parts(int(match.group(3)), int(match.group(2)),
                                 int(match.group(1)), today)
-    match = re.fullmatch(r"(\d{1,2})[ /](\d{1,2})(?:[ /](\d{2,4}))?", text)
+    match = re.search(r"(\d{1,2})[ /](\d{1,2})(?:[ /](\d{2,4}))?", text)
     if match:  # Malaysia: day/month order
         return _date_from_parts(int(match.group(1)), int(match.group(2)),
                                 int(match.group(3)) if match.group(3) else None, today)
@@ -242,11 +282,11 @@ def resolve_pickup_date(words, today):
         "nov": 11, "november": 11,
         "dis": 12, "disember": 12, "dec": 12, "december": 12,
     }
-    match = re.fullmatch(r"(\d{1,2})\s*(?:of\s+)?(" + "|".join(month_map) + r")(\s+(\d{2,4}))?", text)
+    match = re.search(r"(\d{1,2})\s*(?:of\s+)?(" + "|".join(month_map) + r")(\s+(\d{2,4}))?", text)
     if match:
         return _date_from_parts(int(match.group(1)), month_map[match.group(2)],
                                 int(match.group(4)) if match.group(4) else None, today)
-    match = re.fullmatch(r"(" + "|".join(month_map) + r")\s*(\d{1,2})(\s+(\d{2,4}))?", text)
+    match = re.search(r"(" + "|".join(month_map) + r")\s*(\d{1,2})(\s+(\d{2,4}))?", text)
     if match:
         return _date_from_parts(int(match.group(2)), month_map[match.group(1)],
                                 int(match.group(4)) if match.group(4) else None, today)
@@ -292,6 +332,22 @@ def _clean_order(order, today):
     pickup_date, date_needs_check = resolve_pickup_date(order.get("pickup_when"), today)
     if date_needs_check:
         needs_check = True
+    # Delivery must be Mon-Fri for Y&Y box meal plans.
+    if pickup_date.weekday() >= 5:
+        needs_check = True
+
+    plan = str(order.get("plan") or "single").strip().lower()
+    if plan not in ("single", "week", "month"):
+        plan = "single"
+        needs_check = True
+
+    # end_date comes from receipt.py's logic (single = pickup day; week/month
+    # = last Mon-Fri day of the plan).
+    end_date = get_end_date({"plan": plan, "pickup_date": pickup_date.isoformat()})
+    if end_date is not None:
+        end_date = end_date.isoformat()
+
+    far_area = bool(order.get("far_area"))
 
     paid = bool(order.get("paid"))
 
@@ -306,8 +362,11 @@ def _clean_order(order, today):
         "customer_name": customer_name,
         "item": item,
         "quantity": quantity,
+        "plan": plan,
         "pickup_date": pickup_date.isoformat(),
+        "end_date": end_date,
         "unit_price": unit_price,
+        "far_area": far_area,
         "paid": paid,
         "done": False,
         "needs_check": needs_check,
