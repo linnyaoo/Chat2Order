@@ -41,7 +41,7 @@ Orders arrive as WhatsApp messages in different languages. They are copied into 
 - Keys live in `.env` or Streamlit Secrets and are never committed to GitHub.
 
 ## Live link
-[paste the Streamlit link here]
+https://chat2order-dmricbtbwazytwwmpscszj.streamlit.app/
 
 ## Results
 - Time the seller spent organizing orders before: [fill in]
