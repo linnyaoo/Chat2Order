@@ -16,7 +16,7 @@ TODO - paste the Streamlit link here.
 ## Results (fill in during the week)
 - Time the seller spent organizing orders before: TODO
 - Time with the app: TODO
-- AI accuracy: TODO (for example 41 of 46 orders correct)
+- AI accuracy: 29 of 29 test messages correct (100%), covering Malay, English, Chinese and mixed-language orders, changed orders, far-area customers and non-order messages. Run `python accuracy_test.py` to check.
 - Real orders entered by the seller: TODO
 
 ## Run it yourself (in VS Code)

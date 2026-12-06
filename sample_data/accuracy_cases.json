@@ -33,6 +33,168 @@
       "name": "thank-you message ignored",
       "message": "Siti: terima kasih kak, box meal semalam sedap!",
       "expected": []
+    },
+    {
+      "name": "single day Malay order, paid",
+      "message": "Aina: kak nak 3 box hari ni je, dah transfer",
+      "expected": [
+        {"item": "Box meal (1 person)", "quantity": 3, "plan": "single", "pickup_date": "2026-12-04", "far_area": false, "paid": true}
+      ]
+    },
+    {
+      "name": "single day English order",
+      "message": "Kumar: Hi, 1 box for Monday please, just one day",
+      "expected": [
+        {"item": "Box meal (1 person)", "quantity": 1, "plan": "single", "pickup_date": "2026-12-07", "far_area": false, "paid": false}
+      ]
+    },
+    {
+      "name": "single day Chinese order",
+      "message": "小美: 老板，我要一盒，星期三，一天而已",
+      "expected": [
+        {"item": "Box meal (1 person)", "quantity": 1, "plan": "single", "pickup_date": "2026-12-09", "far_area": false, "paid": false}
+      ]
+    },
+    {
+      "name": "week plan Chinese, paid",
+      "message": "Jason: 我要两盒，下周一开始，一个星期，已转账",
+      "expected": [
+        {"item": "Box meal (1 person)", "quantity": 2, "plan": "week", "pickup_date": "2026-12-07", "far_area": false, "paid": true}
+      ]
+    },
+    {
+      "name": "week plan Malay, far area",
+      "message": "Syafiq: nak 2 box seminggu mula Selasa, saya duduk jauh sikit, 7km",
+      "expected": [
+        {"item": "Box meal (1 person)", "quantity": 2, "plan": "week", "pickup_date": "2026-12-08", "far_area": true, "paid": false}
+      ]
+    },
+    {
+      "name": "month plan Chinese, far area",
+      "message": "陈太太: 包月，每天三盒，从下周三开始，我们住很远",
+      "expected": [
+        {"item": "Box meal (1 person)", "quantity": 3, "plan": "month", "pickup_date": "2026-12-09", "far_area": true, "paid": false}
+      ]
+    },
+    {
+      "name": "month plan English with date, paid",
+      "message": "Lisa: Can I sign up for the monthly plan, 1 box a day starting 8 Dec? Paid via DuitNow",
+      "expected": [
+        {"item": "Box meal (1 person)", "quantity": 1, "plan": "month", "pickup_date": "2026-12-08", "far_area": false, "paid": true}
+      ]
+    },
+    {
+      "name": "month plan Malay, pay later",
+      "message": "Ahmad: kak, sebulan 2 box, mula Khamis. nanti bayar",
+      "expected": [
+        {"item": "Box meal (1 person)", "quantity": 2, "plan": "month", "pickup_date": "2026-12-10", "far_area": false, "paid": false}
+      ]
+    },
+    {
+      "name": "single day Chinese, paid",
+      "message": "Wei Ling: 老板我要一份，周四，已付款",
+      "expected": [
+        {"item": "Box meal (1 person)", "quantity": 1, "plan": "single", "pickup_date": "2026-12-10", "far_area": false, "paid": true}
+      ]
+    },
+    {
+      "name": "week plan English, Shah Alam far",
+      "message": "Nadia: 1 week plan pls, 2 boxes per day, starting next week. I'm in Shah Alam",
+      "expected": [
+        {"item": "Box meal (1 person)", "quantity": 2, "plan": "week", "pickup_date": "2026-12-07", "far_area": true, "paid": false}
+      ]
+    },
+    {
+      "name": "single day office lunch, paid",
+      "message": "Kevin: tolong 4 box Jumaat ni je, office lunch. dah bank in",
+      "expected": [
+        {"item": "Box meal (1 person)", "quantity": 4, "plan": "single", "pickup_date": "2026-12-04", "far_area": false, "paid": true}
+      ]
+    },
+    {
+      "name": "week plan Chinese",
+      "message": "Mei Fong: 我要两盒，星期二开始，一个星期",
+      "expected": [
+        {"item": "Box meal (1 person)", "quantity": 2, "plan": "week", "pickup_date": "2026-12-08", "far_area": false, "paid": false}
+      ]
+    },
+    {
+      "name": "changed quantity keeps final version",
+      "message": "Faizal: nak 2 box seminggu mula Isnin\nFaizal: eh tukar 3 box la kak",
+      "expected": [
+        {"item": "Box meal (1 person)", "quantity": 3, "plan": "week", "pickup_date": "2026-12-07", "far_area": false, "paid": false}
+      ]
+    },
+    {
+      "name": "changed quantity Chinese, final version",
+      "message": "林先生: 我要一个星期，每天一盒，下周一开始\n林先生: 不好意思，改成两盒",
+      "expected": [
+        {"item": "Box meal (1 person)", "quantity": 2, "plan": "week", "pickup_date": "2026-12-07", "far_area": false, "paid": false}
+      ]
+    },
+    {
+      "name": "single day with explicit date, paid",
+      "message": "Sarah: 2 boxes on 10/12 please, already paid",
+      "expected": [
+        {"item": "Box meal (1 person)", "quantity": 2, "plan": "single", "pickup_date": "2026-12-10", "far_area": false, "paid": true}
+      ]
+    },
+    {
+      "name": "month plan English, far area",
+      "message": "Rizal: monthly plan 1 box start 15 Dec, I'm 6km away",
+      "expected": [
+        {"item": "Box meal (1 person)", "quantity": 1, "plan": "month", "pickup_date": "2026-12-15", "far_area": true, "paid": false}
+      ]
+    },
+    {
+      "name": "single day tomorrow English",
+      "message": "Grace: one box tomorrow pls",
+      "expected": [
+        {"item": "Box meal (1 person)", "quantity": 1, "plan": "single", "pickup_date": "2026-12-05", "far_area": false, "paid": false}
+      ]
+    },
+    {
+      "name": "other item, brownies",
+      "message": "Aiman: nak brownies 2",
+      "expected": [
+        {"item": "brownies", "quantity": 2, "plan": "single", "pickup_date": "2026-12-04", "far_area": false, "paid": false}
+      ]
+    },
+    {
+      "name": "month plan Chinese, Klang far",
+      "message": "Tan: 老板，下周三开始包月，两盒，我在Klang，很远",
+      "expected": [
+        {"item": "Box meal (1 person)", "quantity": 2, "plan": "month", "pickup_date": "2026-12-09", "far_area": true, "paid": false}
+      ]
+    },
+    {
+      "name": "single day next Wednesday Malay, paid",
+      "message": "Ain: 3 box minggu depan Rabu, satu hari je, dah transfer",
+      "expected": [
+        {"item": "Box meal (1 person)", "quantity": 3, "plan": "single", "pickup_date": "2026-12-09", "far_area": false, "paid": true}
+      ]
+    },
+    {
+      "name": "week plan English, cash",
+      "message": "Michael: Hi boss, 2 boxes per day for a week from Tuesday, will pay cash",
+      "expected": [
+        {"item": "Box meal (1 person)", "quantity": 2, "plan": "week", "pickup_date": "2026-12-08", "far_area": false, "paid": false}
+      ]
+    },
+    {
+      "name": "English thank-you ignored",
+      "message": "Priya: thanks for today's lunch, very nice!",
+      "expected": []
+    },
+    {
+      "name": "Chinese thank-you ignored",
+      "message": "阿明: 谢谢老板，今天的饭很好吃",
+      "expected": []
+    },
+    {
+      "name": "menu question ignored",
+      "message": "Zainab: kak ada menu apa minggu depan?",
+      "expected": []
     }
   ]
 }
