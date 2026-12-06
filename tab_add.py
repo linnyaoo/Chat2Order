@@ -1,5 +1,7 @@
 # OWNER: Person 1
 # Tab 1: paste chats -> AI extracts orders -> check/fix -> save
+from datetime import date as date_cls
+
 import pandas as pd
 import streamlit as st
 
@@ -7,19 +9,139 @@ from ai_extract import extract_orders
 from db import save_order
 
 
+def _prepare_editor_df(draft):
+    """Build the editor DataFrame: friendly warning text, a real date for the
+    picker, and a checkbox-friendly boolean for paid."""
+    rows = []
+    for order in draft:
+        rows.append({
+            "⚠️": "Needs checking - fix before saving" if order["needs_check"] else "",
+            "Customer": order["customer_name"],
+            "Item": order["item"],
+            "Qty/day": order["quantity"],
+            "Plan": order["plan"],
+            "First delivery": _to_date(order["pickup_date"]),
+            "Last delivery": _to_date(order["end_date"]),
+            "Price (RM)": order["unit_price"],
+            "Far area": bool(order["far_area"]),
+            "Paid": bool(order["paid"]),
+            "Done": bool(order["done"]),
+        })
+    return pd.DataFrame(rows)
+
+
+def _to_date(value):
+    if isinstance(value, date_cls):
+        return value
+    try:
+        return date_cls.fromisoformat(str(value))
+    except ValueError:
+        return date_cls.today()
+
+
+def _row_to_order(row):
+    """Editor row -> database dict: no warning column, date as YYYY-MM-DD."""
+    return {
+        "customer_name": row["Customer"],
+        "item": row["Item"],
+        "quantity": int(row["Qty/day"]),
+        "plan": row["Plan"],
+        "pickup_date": row["First delivery"].strftime("%Y-%m-%d"),
+        "end_date": row["Last delivery"].strftime("%Y-%m-%d"),
+        "unit_price": float(row["Price (RM)"]),
+        "far_area": bool(row["Far area"]),
+        "paid": bool(row["Paid"]),
+        "done": bool(row["Done"]),
+    }
+
+
+# The warning column sits FIRST in the editor as a narrow, non-editable flag.
+WARNING_COLUMN = "⚠️"
+
+# Path to the sample messages, relative to where the app is launched.
+SAMPLE_FILE = "sample_data/test_chats.txt"
+
+
+def load_sample():
+    """on_click callback: runs before the widgets are drawn, so it is safe to
+    set st.session_state["chat_input"] here."""
+    try:
+        with open(SAMPLE_FILE, encoding="utf-8") as f:
+            st.session_state["chat_input"] = f.read()
+    except FileNotFoundError:
+        st.session_state["sample_file_missing"] = True
+
+
+def save_completed():
+    """on_click callback for Save orders: clears the draft and text box before
+    the widgets are drawn, avoiding the Streamlit session-state crash."""
+    st.session_state["draft"] = []
+    st.session_state["chat_input"] = ""
+    st.session_state["editor_key"] = st.session_state.get("editor_key", 0) + 1
+
+
 def show_add_tab():
-    chat_text = st.text_area("Paste WhatsApp messages here", height=200)
+    # Show any error set inside a callback during this run, then reset it.
+    if st.session_state.pop("sample_file_missing", False):
+        st.error(f"{SAMPLE_FILE} was not found.")
+
+    chat_text = st.text_area("Paste WhatsApp messages here", height=200,
+                             key="chat_input")
+
+    st.button("Load sample chats", on_click=load_sample)
 
     if st.button("Extract orders"):
-        st.session_state["draft"] = extract_orders(chat_text)
+        try:
+            st.session_state["draft"] = extract_orders(chat_text)
+            # New editor key each extraction so the editor starts fresh
+            st.session_state["editor_key"] = (
+                st.session_state.get("editor_key", 0) + 1)
+            if not st.session_state["draft"]:
+                st.info("No orders found in those messages.")
+        except Exception as exc:
+            st.session_state["draft"] = []
+            st.error(f"Could not reach the ILMU model. Check your internet "
+                     f"connection and ILMU_API_KEY. ({exc})")
 
     draft = st.session_state.get("draft", [])
     if len(draft) > 0:
-        st.write("Check and fix any mistakes, then save. Add the price too.")
-        edited = st.data_editor(pd.DataFrame(draft), num_rows="dynamic")
+        st.write("Check and fix any mistakes, then save. Rows with a warning "
+                 "need your attention (missing date or item not on the menu).")
+        edited = st.data_editor(
+            _prepare_editor_df(draft),
+            key=f"editor_{st.session_state.get('editor_key', 0)}",
+            num_rows="dynamic",
+            disabled=[WARNING_COLUMN],
+            column_config={
+                WARNING_COLUMN: st.column_config.TextColumn(
+                    "⚠️", width="small", help="AI flagged this row"),
+                "Plan": st.column_config.SelectboxColumn(
+                    "Plan", options=["single", "week", "month"],
+                    help="Y&Y Mon-Fri meal plan"),
+                "First delivery": st.column_config.DateColumn(
+                    "First delivery", format="YYYY-MM-DD"),
+                "Last delivery": st.column_config.DateColumn(
+                    "Last delivery", format="YYYY-MM-DD"),
+                "Far area": st.column_config.CheckboxColumn(
+                    "Far area", help="Customer is 5 km or more away"),
+                "Paid": st.column_config.CheckboxColumn("Paid"),
+                "Done": st.column_config.CheckboxColumn("Done"),
+            },
+        )
 
         if st.button("Save orders"):
-            for order in edited.to_dict("records"):
-                save_order(order)
-            st.session_state["draft"] = []
-            st.success("Saved!")
+            total = len(edited)
+            corrected = sum(1 for row in edited.to_dict("records")
+                            if row.get(WARNING_COLUMN))
+            saved = 0
+            try:
+                for row in edited.to_dict("records"):
+                    save_order(_row_to_order(row))
+                    saved += 1
+                st.success(f"Saved {saved} orders. You corrected {corrected} "
+                           f"of the AI's {total} rows.")
+                save_completed()
+            except Exception as exc:
+                st.error(f"Could not save orders: check SUPABASE_URL and "
+                         f"SUPABASE_KEY in .env ({exc}). "
+                         f"{saved} of {total} orders were saved.")

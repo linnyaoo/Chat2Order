@@ -1,0 +1,38 @@
+{
+  "today": "2026-12-04",
+  "cases": [
+    {
+      "name": "single day Malay order, paid",
+      "message": "Aisyah: kak nak 2 box meal esok je. Dah transfer RM29 tadi.",
+      "expected": [
+        {"item": "Box meal (1 person)", "quantity": 2, "plan": "single", "pickup_date": "2026-12-05", "far_area": false, "paid": true}
+      ]
+    },
+    {
+      "name": "week plan English",
+      "message": "Wei Jie: Can I get the 1 week plan please, 3 boxes per day, starting tomorrow?",
+      "expected": [
+        {"item": "Box meal (1 person)", "quantity": 3, "plan": "week", "pickup_date": "2026-12-05", "far_area": false, "paid": false}
+      ]
+    },
+    {
+      "name": "month plan, far area",
+      "message": "Farah: kak saya jauh, nak 2 box sebulan mula Isnin depan. nanti saya transfer dulu ye",
+      "expected": [
+        {"item": "Box meal (1 person)", "quantity": 2, "plan": "month", "pickup_date": "2026-12-07", "far_area": true, "paid": false}
+      ]
+    },
+    {
+      "name": "changed order keeps final version",
+      "message": "Hafiz: kak nak 4 box seminggu esok\nHafiz: sorry kak, tukar kepada 2 box sebulan esok ye",
+      "expected": [
+        {"item": "Box meal (1 person)", "quantity": 2, "plan": "month", "pickup_date": "2026-12-05", "far_area": false, "paid": false}
+      ]
+    },
+    {
+      "name": "thank-you message ignored",
+      "message": "Siti: terima kasih kak, box meal semalam sedap!",
+      "expected": []
+    }
+  ]
+}
