@@ -137,6 +137,9 @@ def make_receipt(order, shop_name):
     lines.append("Customer: " + str(order.get("customer_name")))
     lines.append("-" * 34)
     lines.append("Item: " + str(order.get("item")))
+    remark = str(order.get("remark") or "").strip()
+    if remark != "":
+        lines.append("Remark: " + remark)
     lines.append("Plan: " + plan_label(order))
     if start is not None and get_plan(order) != "single":
         lines.append("From: " + str(start) + " to " + str(end))

@@ -9,7 +9,8 @@
 #   customer_name (text), item (text), quantity (boxes per delivery day),
 #   plan ("single"/"week"/"month"), pickup_date ("2026-12-07"),
 #   end_date ("2026-12-11", last day of the plan), unit_price (number),
-#   far_area (True/False), paid (True/False), done (False),
+#   far_area (True/False), remark (text: allergy, halal/non-halal, notes),
+#   paid (True/False), done (False),
 #   needs_check (True when the seller should look at the row)
 
 
@@ -132,7 +133,7 @@ This is the seller's menu with prices in RM:
 Extract every order from the messages below. Reply with ONLY JSON, no other text:
 {{"orders": [...]}}
 Each order must have exactly these fields: customer_name, item, quantity, plan,
-pickup_when, far_area, paid.
+pickup_when, far_area, paid, remark.
 
 Rules:
 - One entry per item ordered.
@@ -154,6 +155,11 @@ Rules:
   away), "很远", "5公里以上". Otherwise false.
 - paid is true only if the message clearly says payment was made (e.g. "dah transfer",
   "dah bayar", "already paid", "已转账", "已付款", "转了"); otherwise false.
+- remark: any special request or health/diet note for this order, short and in the
+  customer's own words, e.g. "allergic to prawn", "alah udang", "halal", "tak halal
+  tak apa", "non-halal", "no spicy", "tak nak pedas", "对虾过敏", "不要辣", "清真".
+  Always keep allergy and halal / non-halal information. If there is none, use "".
+  Do not put the date, quantity or payment in remark.
 - If the customer orders something that is NOT on the menu, still return it: write the
   item exactly as the customer said it (e.g. "brownies"). Never drop an order just
   because the item is not on the menu.
@@ -219,7 +225,12 @@ def resolve_pickup_date(words, today):
         return today, True
     text = str(words).strip().lower()
     # Normalise spacing/dashes and drop filler words around the day words.
-    text = re.sub(r"[\s\-]+", " ", text).strip()
+    text = re.sub(r"[\s\-,]+", " ", text).strip()
+    # "8th dec", "1st Dec", "2nd", "3rd", "8hb Dis" -> drop the ordinal ending
+    text = re.sub(r"(\d)\s*(?:st|nd|rd|th|hb)\b", r"\1", text)
+    # Chinese dates: "12月8日", "12月8号" -> "8 12"; "8号" / "8日" -> "8"
+    text = re.sub(r"(\d{1,2})\s*月\s*(\d{1,2})\s*[日号號]?", r"\2 \1", text)
+    text = re.sub(r"(\d{1,2})\s*[号號]", r"\1", text)
     text = re.sub(
         r"\b(mula|mula dari|start|starting|begin|from|pada|pagi|morning|"
         r"petang|evening|afternoon|malam|night|je|saja|untuk|for|tolong|"
@@ -298,10 +309,6 @@ def resolve_pickup_date(words, today):
     if match:
         return _date_from_parts(int(match.group(3)), int(match.group(2)),
                                 int(match.group(1)), today)
-    match = re.search(r"(\d{1,2})[ /](\d{1,2})(?:[ /](\d{2,4}))?", text)
-    if match:  # Malaysia: day/month order
-        return _date_from_parts(int(match.group(1)), int(match.group(2)),
-                                int(match.group(3)) if match.group(3) else None, today)
     month_map = {
         "jan": 1, "januari": 1, "january": 1,
         "feb": 2, "februari": 2, "february": 2,
@@ -324,6 +331,12 @@ def resolve_pickup_date(words, today):
     if match:
         return _date_from_parts(int(match.group(2)), month_map[match.group(1)],
                                 int(match.group(4)) if match.group(4) else None, today)
+
+    # Numbers only, checked last so "8 2026" after a month name is not read as 8/20
+    match = re.search(r"(\d{1,2})[ /](\d{1,2})(?:[ /](\d{2,4}))?", text)
+    if match:  # Malaysia: day/month order
+        return _date_from_parts(int(match.group(1)), int(match.group(2)),
+                                int(match.group(3)) if match.group(3) else None, today)
 
     return today, True
 
@@ -386,6 +399,10 @@ def _clean_order(order, today):
 
     far_area = bool(order.get("far_area"))
 
+    remark = str(order.get("remark") or "").strip()
+    if remark.lower() in ("none", "null", "n/a", "-", "no"):
+        remark = ""
+
     paid = bool(order.get("paid"))
 
     matched_item, unit_price = _match_menu_item(item)
@@ -404,6 +421,7 @@ def _clean_order(order, today):
         "end_date": end_date,
         "unit_price": unit_price,
         "far_area": far_area,
+        "remark": remark,
         "paid": paid,
         "done": False,
         "needs_check": needs_check,

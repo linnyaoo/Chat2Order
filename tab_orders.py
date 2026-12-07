@@ -25,6 +25,10 @@ def show_one_order(order, shop_name):
         else:
             st.write("Pickup: " + str(order.get("pickup_date")))
 
+        remark = str(order.get("remark") or "").strip()
+        if remark != "":
+            st.warning("Remark: " + remark)
+
         # Customers 5 km or more from the shop pay RM3 postage per box
         # (free if 5 or more boxes per delivery day).
         far_now = bool(order.get("far_area"))
