@@ -2,7 +2,7 @@
 # Tab 2: order list, mark paid / done, receipts
 import streamlit as st
 
-from db import get_orders, update_order
+from db import delete_order, get_orders, update_order
 from receipt import get_end_date, get_totals, make_receipt, plan_label, to_date
 
 
@@ -61,6 +61,34 @@ def show_one_order(order, shop_name):
             if not order.get("done"):
                 if st.button("Mark done", key="done_" + order_id):
                     update_order(order["id"], {"done": True})
+                    st.rerun()
+
+        # Only orders that are NOT paid and NOT done can be deleted
+        # (the database allows nothing else). Two steps, so no accidents.
+        if not order.get("paid") and not order.get("done"):
+            confirm_key = "confirm_delete_" + order_id
+            if st.session_state.get(confirm_key):
+                st.warning("Delete this order? This cannot be undone.")
+                yes_col, no_col = st.columns(2)
+                with yes_col:
+                    if st.button("Yes, delete", key="yes_delete_" + order_id):
+                        st.session_state[confirm_key] = False
+                        deleted = []
+                        try:
+                            deleted = delete_order(order["id"])
+                        except Exception:
+                            deleted = []
+                        if deleted:
+                            st.rerun()
+                        else:
+                            st.error("Could not delete this order.")
+                with no_col:
+                    if st.button("Cancel", key="no_delete_" + order_id):
+                        st.session_state[confirm_key] = False
+                        st.rerun()
+            else:
+                if st.button("Delete order", key="delete_" + order_id):
+                    st.session_state[confirm_key] = True
                     st.rerun()
 
         if order.get("paid"):
