@@ -43,9 +43,6 @@ Orders arrive as WhatsApp messages in different languages. They are copied into 
 
 ## Live link
 🔗https://chat2order-dmricbtbwazytwwmpscszj.streamlit.app/
-- For Login Page:
-- Email: judge@chat2order.example
-- Password: whoismyjudge123
 
 ## Demo Video
 https://youtu.be/ovvZNHcarMQ
