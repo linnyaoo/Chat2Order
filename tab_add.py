@@ -25,6 +25,7 @@ def _prepare_editor_df(draft):
             "Last delivery": _to_date(order["end_date"]),
             "Price (RM)": order["unit_price"],
             "Far area": bool(order["far_area"]),
+            "Remark": order.get("remark", ""),
             "Paid": bool(order["paid"]),
             "Done": bool(order["done"]),
         })
@@ -40,6 +41,13 @@ def _to_date(value):
         return date_cls.today()
 
 
+def _clean_text(value):
+    """Blank cells can come back as None or NaN; turn them into ""."""
+    if value is None or value != value:
+        return ""
+    return str(value).strip()
+
+
 def _row_to_order(row):
     """Editor row -> database dict: no warning column, date as YYYY-MM-DD."""
     return {
@@ -51,6 +59,7 @@ def _row_to_order(row):
         "end_date": row["Last delivery"].strftime("%Y-%m-%d"),
         "unit_price": float(row["Price (RM)"]),
         "far_area": bool(row["Far area"]),
+        "remark": _clean_text(row.get("Remark")),
         "paid": bool(row["Paid"]),
         "done": bool(row["Done"]),
     }
@@ -134,6 +143,8 @@ def show_add_tab():
                     "Last delivery", format="YYYY-MM-DD"),
                 "Far area": st.column_config.CheckboxColumn(
                     "Far area", help="Customer is 5 km or more away"),
+                "Remark": st.column_config.TextColumn(
+                    "Remark", help="Allergy, halal / non-halal, no spicy..."),
                 "Paid": st.column_config.CheckboxColumn("Paid"),
                 "Done": st.column_config.CheckboxColumn("Done"),
             },
@@ -171,7 +182,8 @@ def _count_fixed(draft, rows):
     """Count rows the user changed, deleted or added, comparing the saved
     rows with the AI's original draft (warning column ignored)."""
     comparable_cols = ["Customer", "Item", "Qty/day", "Plan", "First delivery",
-                       "Last delivery", "Price (RM)", "Far area", "Paid", "Done"]
+                       "Last delivery", "Price (RM)", "Far area", "Remark", "Paid",
+                       "Done"]
     base_rows = _prepare_editor_df(draft)[comparable_cols].to_dict("records")
 
     fixed = 0
