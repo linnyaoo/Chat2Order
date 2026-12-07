@@ -17,7 +17,7 @@ Orders arrive as WhatsApp messages in different languages. They are copied into 
 | 2. AI extracts orders | The ILMU model reads each message and returns the customer, boxes per day, plan (single / week / month), start date and whether they already paid. Dates like "Sabtu", "esok", "下周一" become real dates. |
 | 3. Check and fix | Every order appears in an editable table. Rows the AI is unsure about are flagged before saving. |
 | 4. Order list | Mark each order **paid** and **done**, tick **far area** if the customer is 5 km or more away, and download a **receipt**. |
-| 5. Dashboard | Total orders, money received, unpaid customers, best sellers, orders per pickup day, what to prepare, and a short AI summary. |
+| 5. Dashboard | Total order value, money received and outstanding, meal plan breakdown, daily delivery schedule, preparation list, and an AI business summary. |
 | 6. Login | Only authorised users can read or change orders. |
 
 ## Y&Y pricing rules (built in)
@@ -37,7 +37,7 @@ Orders arrive as WhatsApp messages in different languages. They are copied into 
 
 ## Privacy and security
 - Phone numbers and long number strings are removed from chats before they reach the AI.
-- The AI summary only receives first names.
+- The AI summary only receives totals, no customer names.
 - Orders are stored in Supabase with row-level security: only logged-in, authorised users can read or write.
 - Keys live in `.env` or Streamlit Secrets and are never committed to GitHub.
 
@@ -57,7 +57,7 @@ https://chat2order-dmricbtbwazytwwmpscszj.streamlit.app/
 | `app.py` | Login page, then joins the three tabs |
 | `tab_add.py` | Tab 1: paste chats, AI extracts, check and save |
 | `tab_orders.py` | Tab 2: order list, paid / done / far area, receipts |
-| `dashboard.py` | Tab 3: numbers, charts and the AI summary button |
+| `dashboard.py` | Tab 3: meal plan totals (with postage), delivery schedule, preparation list, payments and the AI summary button |
 | `ai_extract.py` | Calls the ILMU model, removes phone numbers, turns the AI's answer into clean orders |
 | `menu.py` | The Y&Y menu (one item: box meal) |
 | `summary.py` | AI summary of the orders |
