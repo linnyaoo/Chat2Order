@@ -76,7 +76,6 @@ https://youtu.be/ovvZNHcarMQ
 
 **Special requests:** the Remark field recorded "Allergic with egg" and "Cannot eat dairy products", so the kitchen sees them on the order card and receipt.
 
-**Proof of use:** add yt unlisted link here
 
 ## Files
 | File | What it does |
