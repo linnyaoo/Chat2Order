@@ -5,7 +5,7 @@
 > Paste WhatsApp order chats (Malay, English, Chinese or mixed). The ILMU AI turns them into clean orders. The seller tracks who paid, prints receipts and sees what to cook.
 
 ## Who it's for
-**Y&Y Food**, a small catering business run by a family member of our team. It sells box meals (3 dishes + 1 rice) for Monday to Friday delivery, as a single day, 1 week or 1 month plan.
+**Y&Y Food**, a small home-based catering business in Malaysia. It sells box meals (3 dishes + 1 rice) for Monday to Friday delivery, as a single day, 1 week or 1 month plan.
 
 ## The problem
 Orders arrive as WhatsApp messages in different languages. They are copied into a notebook by hand, so the seller loses track of who ordered what, how many boxes to cook each day, and who has not paid.
@@ -14,9 +14,9 @@ Orders arrive as WhatsApp messages in different languages. They are copied into 
 | Step | What happens |
 |---|---|
 | 1. Paste chats | The seller pastes WhatsApp messages (Malay, English, Chinese, Manglish). Phone numbers are removed before anything goes to the AI. |
-| 2. AI extracts orders | The ILMU model reads each message and returns the customer, boxes per day, plan (single / week / month), start date and whether they already paid. Dates like "Sabtu", "esok", "下周一" become real dates. |
+| 2. AI extracts orders | The ILMU model reads each message and returns the customer, boxes per day, plan (single / week / month), start date, remark and whether they already paid. Dates like "Sabtu", "esok", "8th Dec", "下周一" become real dates, and allergy or halal requests are saved as a remark. |
 | 3. Check and fix | Every order appears in an editable table. Rows the AI is unsure about are flagged before saving. |
-| 4. Order list | Mark each order **paid** and **done**, tick **far area** if the customer is 5 km or more away, and download a **receipt**. |
+| 4. Order list | Mark each order **paid** and **done**, tick **far area** if the customer is 5 km or more away, see allergy / halal **remarks** on each order, delete unpaid orders, and download a **receipt**. |
 | 5. Dashboard | Total order value, money received and outstanding, meal plan breakdown, daily delivery schedule, preparation list, and an AI business summary. |
 | 6. Login | Only authorised users can read or change orders. |
 
@@ -42,14 +42,35 @@ Orders arrive as WhatsApp messages in different languages. They are copied into 
 - Keys live in `.env` or Streamlit Secrets and are never committed to GitHub.
 
 ## Live link
-https://chat2order-dmricbtbwazytwwmpscszj.streamlit.app/
+🔗https://chat2order-dmricbtbwazytwwmpscszj.streamlit.app/
 
 ## Results
-- Time the seller spent organizing orders before: [fill in]
-- Time with the app: [fill in]
-- AI accuracy: 29 of 29 test messages correct (100%). The tests cover Malay, English, Chinese and mixed-language orders, changed orders, far-area customers and non-order messages. They were written by our team, so we are also checking the AI on the seller's real chats. Run `python accuracy_test.py` to repeat the test.
-- Real orders entered by the seller: [fill in]
-- Proof of use: [add screenshot, quote or photo]
+
+**AI accuracy test:** 29 test WhatsApp messages (Malay, English, Chinese and mixed) were run through the ILMU model. 29 out of 29 were extracted correctly (item, quantity, plan, delivery date, far area, paid). The tests cover changed orders, far-area customers and non-order messages. They were written by our team. Run `python accuracy_test.py` to repeat the test.
+
+**Order summary for Y&Y Food (as of 7 Dec 2026, 18 orders):**
+
+| Measure | Result |
+|---|---|
+| Orders | 18 |
+| Meals ordered | 162 |
+| Total order value | RM 2,589.00 |
+| Payment received | RM 246.50 (9.5%) |
+| Outstanding (9 unpaid orders) | RM 2,342.50 |
+| Average order value | RM 143.83 |
+| Orders finished | 4 |
+
+| Plan | Orders | Meals | Value (RM) |
+|---|---|---|---|
+| Single day | 13 | 22 | 319.00 |
+| 1 week | 2 | 20 | 290.00 |
+| 1 month | 3 | 120 | 1,980.00 |
+
+**What it found:** single-day orders are the most common, but the 3 monthly plans bring in about 76% of the order value. Only 9.5% of the value had been collected, and the biggest unpaid amounts are monthly plans. The app's summary suggests payment reminders or deposits before confirming deliveries.
+
+**Special requests:** the Remark field recorded "Allergic with egg" and "Cannot eat dairy products", so the kitchen sees them on the order card and receipt.
+
+**Proof of use:** add yt unlisted link here
 
 ## Files
 | File | What it does |
